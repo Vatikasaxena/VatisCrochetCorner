@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Environment & Secret Files (NEVER commit .env, .env.example, credentials, JWT secrets, or API keys)
+.env
+.env.*
+.env.example
+*.env
+credentials*.json
+
+# SSL / TLS Certificates & Private Keys
+*.pem
+*.key
+*.crt
+*.p12
+
+# Local Uploaded Product Images (keep .gitkeep only)
+uploads/products/*
+!uploads/.gitkeep
+
+# Logs & Runtime Artifacts
+logs/
+*.log
+npm-debug.log*
+coverage/
+.DS_Store
+Thumbs.db
