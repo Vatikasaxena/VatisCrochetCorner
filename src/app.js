@@ -11,6 +11,12 @@ import adminRoutes from './routes/admin.routes.js';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
+
+  const allowedOrigins = String(env.clientUrl || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
 
   app.use(
     helmet({
@@ -20,7 +26,14 @@ export function createApp() {
 
   app.use(
     cors({
-      origin: env.clientUrl,
+      origin(origin, callback) {
+        if (!origin) return callback(null, true);
+        const normalized = origin.replace(/\/+$/, '');
+        if (!allowedOrigins.length || allowedOrigins.includes(normalized) || allowedOrigins.includes('*')) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin ${origin} not allowed by CORS`));
+      },
       credentials: true,
     })
   );

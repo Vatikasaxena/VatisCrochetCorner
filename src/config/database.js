@@ -1,13 +1,22 @@
 import { Sequelize } from 'sequelize';
 import { env } from './env.js';
 
+export function getMysqlDialectOptions() {
+  const opts = {};
+  if (env.db.ssl) {
+    opts.ssl = env.db.ssl;
+  }
+  if (env.db.allowPublicKeyRetrieval) {
+    opts.allowPublicKeyRetrieval = true;
+  }
+  return opts;
+}
+
 export const sequelize = new Sequelize(env.db.name, env.db.user, env.db.password, {
   host: env.db.host,
   port: env.db.port,
   dialect: 'mysql',
-  dialectOptions: env.db.allowPublicKeyRetrieval
-    ? { allowPublicKeyRetrieval: true }
-    : {},
+  dialectOptions: getMysqlDialectOptions(),
   logging: false,
   pool: {
     max: 10,

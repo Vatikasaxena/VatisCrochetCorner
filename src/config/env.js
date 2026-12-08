@@ -13,21 +13,63 @@ if (nodeEnv === 'production' && (!process.env.JWT_SECRET || jwtSecret.length < 3
   throw new Error('SECURITY ERROR: JWT_SECRET must be set to at least 32 characters in production.');
 }
 
+const dbUrlRaw = process.env.DATABASE_URL || process.env.MYSQL_URL || '';
+let parsedDbUrl = null;
+if (dbUrlRaw) {
+  try {
+    parsedDbUrl = new URL(dbUrlRaw);
+  } catch {
+    parsedDbUrl = null;
+  }
+}
+
+const dbHost = process.env.DB_HOST || parsedDbUrl?.hostname || '127.0.0.1';
+const dbPort = Number(process.env.DB_PORT || parsedDbUrl?.port || 3306);
+const dbName = process.env.DB_NAME || parsedDbUrl?.pathname?.replace(/^\//, '') || 'vatis_crochet_corner';
+const dbUser = process.env.DB_USER || decodeURIComponent(parsedDbUrl?.username || 'root');
+const dbPassword =
+  process.env.DB_PASSWORD !== undefined
+    ? process.env.DB_PASSWORD
+    : decodeURIComponent(parsedDbUrl?.password || '');
+
+const urlSslParam = (
+  parsedDbUrl?.searchParams.get('ssl-mode') ||
+  parsedDbUrl?.searchParams.get('ssl') ||
+  ''
+).toLowerCase();
+const sslRequestedByEnv =
+  process.env.DB_SSL !== undefined
+    ? ['true', '1', 'require', 'required'].includes(String(process.env.DB_SSL).toLowerCase())
+    : Boolean(process.env.DB_SSL_CA) || ['true', '1', 'require', 'required', 'verify_ca', 'verify_identity'].includes(urlSslParam);
+const sslCa = process.env.DB_SSL_CA ? process.env.DB_SSL_CA.replace(/\\n/g, '\n') : '';
+const sslRejectUnauthorized =
+  process.env.DB_SSL_REJECT_UNAUTHORIZED !== undefined
+    ? process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true'
+    : Boolean(sslCa);
+
+const allowPublicKeyRetrieval =
+  process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== undefined
+    ? process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true'
+    : !sslRequestedByEnv;
+
 export const env = {
   nodeEnv,
   port: Number(process.env.PORT || 5000),
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   publicApiUrl: process.env.PUBLIC_API_URL || 'http://localhost:5000',
   db: {
-    host: process.env.DB_HOST || '127.0.0.1',
-    port: Number(process.env.DB_PORT || 3306),
-    name: process.env.DB_NAME || 'vatis_crochet_corner',
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    allowPublicKeyRetrieval:
-      process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== undefined
-        ? process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true'
-        : ['127.0.0.1', 'localhost'].includes(process.env.DB_HOST || '127.0.0.1'),
+    host: dbHost,
+    port: dbPort,
+    name: dbName,
+    user: dbUser,
+    password: dbPassword,
+    ssl: sslRequestedByEnv
+      ? {
+          rejectUnauthorized: sslRejectUnauthorized,
+          ...(sslCa ? { ca: sslCa } : {}),
+        }
+      : null,
+    allowPublicKeyRetrieval,
   },
   jwt: {
     secret: jwtSecret,

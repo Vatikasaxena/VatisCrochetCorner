@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
+import { getMysqlDialectOptions } from '../config/database.js';
 import {
   sequelize,
   Admin,
@@ -79,12 +80,16 @@ export async function runMigrations() {
     port: env.db.port,
     user: env.db.user,
     password: env.db.password,
-    ...(env.db.allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+    ...getMysqlDialectOptions(),
   });
 
-  await conn.query(
-    `CREATE DATABASE IF NOT EXISTS \`${env.db.name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
-  );
+  try {
+    await conn.query(
+      `CREATE DATABASE IF NOT EXISTS \`${env.db.name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+    );
+  } catch (err) {
+    console.warn(`Skipping CREATE DATABASE (${err.message}); connecting directly to ${env.db.name}.`);
+  }
   await conn.query(`USE \`${env.db.name}\`;`);
 
   // Drop legacy users table / FK on cart_items or orders if migrating from prototype
