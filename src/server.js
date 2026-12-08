@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { connectDatabase } from './config/database.js';
 import { sequelize } from './models/index.js';
+import { seedProductionEssentials } from './scripts/migrate.js';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -11,6 +12,7 @@ async function initDatabaseWithRetry(maxAttempts = 5, delayMs = 3000) {
     try {
       await connectDatabase();
       await sequelize.sync();
+      await seedProductionEssentials();
       return;
     } catch (err) {
       lastError = err;

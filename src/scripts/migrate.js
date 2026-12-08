@@ -180,18 +180,26 @@ export async function runMigrations() {
   await sequelize.authenticate();
   await sequelize.sync();
 
-  // Seed production essentials: Admin, BusinessSetting, Categories
+  await seedProductionEssentials();
+  console.log('Database migration completed successfully.');
+}
+
+export async function seedProductionEssentials() {
+  // Seed production essentials idempotently: Admin, BusinessSetting, Categories
   const adminCount = await Admin.count();
   if (adminCount === 0) {
+    const normalizedEmail = String(env.admin.email || 'saxenavati@gmail.com')
+      .trim()
+      .toLowerCase();
     const password_hash = await bcrypt.hash(env.admin.password, env.security.bcryptSaltRounds);
     await Admin.create({
       name: env.admin.name,
-      email: env.admin.email,
+      email: normalizedEmail,
       password_hash,
       role: 'super_admin',
       is_active: true,
     });
-    console.log(`Initial admin created: ${env.admin.email}`);
+    console.log(`Initial admin created: ${normalizedEmail}`);
   }
 
   const settingCount = await BusinessSetting.count();
@@ -212,7 +220,7 @@ export async function runMigrations() {
       currency_code: 'INR',
       currency_symbol: '₹',
       tax_rate_percent: 0,
-      announcement_text: 'Handmade With Love, Crafted With Care — Free shipping on orders above ₹799',
+      announcement_text: 'Handmade With Love, Crafted With Care — FREE Shipping on All Orders!',
       return_policy:
         'Because every piece is handmade to order, returns are accepted within 5 days of delivery only for damaged or wrong items with an unboxing video.',
       refund_policy:
@@ -226,14 +234,15 @@ export async function runMigrations() {
     console.log('Initialized default business_settings.');
   }
 
-  for (const cat of DEFAULT_CATEGORIES) {
-    await Category.findOrCreate({
-      where: { slug: cat.slug },
-      defaults: cat,
-    });
+  if ((await Category.count()) === 0) {
+    for (const cat of DEFAULT_CATEGORIES) {
+      await Category.findOrCreate({
+        where: { slug: cat.slug },
+        defaults: cat,
+      });
+    }
+    console.log('Initialized default store categories.');
   }
-
-  console.log('Database migration completed successfully.');
 }
 
 const isDirectRun = process.argv[1]?.endsWith('migrate.js');
