@@ -13,10 +13,40 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
 
-  const allowedOrigins = String(env.clientUrl || '')
+  const configuredOrigins = [
+    env.clientUrl,
+    process.env.ALLOWED_ORIGINS,
+    'https://vatiscrochetcorner.vercel.app',
+    'https://vati-scrochetcorner.vercel.app',
+    'http://localhost:5173',
+  ]
+    .filter(Boolean)
+    .join(',')
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+
+  const allowedOrigins = Array.from(new Set(configuredOrigins));
+  const vercelPreviewPattern = /^https:\/\/vati-?scrochetcorner(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+
+  const corsOptions = {
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const normalized = origin.trim().replace(/\/+$/, '');
+      if (
+        allowedOrigins.includes('*') ||
+        allowedOrigins.includes(normalized) ||
+        (process.env.CORS_STRICT !== 'true' && vercelPreviewPattern.test(normalized))
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-session-id'],
+    credentials: true,
+    optionsSuccessStatus: 204,
+  };
 
   app.use(
     helmet({
@@ -24,19 +54,8 @@ export function createApp() {
     })
   );
 
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin) return callback(null, true);
-        const normalized = origin.replace(/\/+$/, '');
-        if (!allowedOrigins.length || allowedOrigins.includes(normalized) || allowedOrigins.includes('*')) {
-          return callback(null, true);
-        }
-        return callback(new Error(`Origin ${origin} not allowed by CORS`));
-      },
-      credentials: true,
-    })
-  );
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
 
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
