@@ -116,7 +116,7 @@ function renderOrderInvoiceDoc(doc, order, settings) {
     .font('Helvetica')
     .fontSize(10)
     .text(`Order Status: ${order.order_status}`, 350, y + 18)
-    .text(`Payment Method: UPI (${settings?.upi_id || env.store.upiId})`, 350, y + 33)
+    .text('Payment Method: UPI', 350, y + 33)
     .text(`Payment Status: ${order.payment_status}`, 350, y + 48);
 
   if (order.upi_utr) {

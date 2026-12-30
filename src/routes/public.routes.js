@@ -143,7 +143,6 @@ router.get('/config', async (_req, res, next) => {
       logoUrl: s.logo_url,
       bannerUrl: s.banner_url,
       whatsappNumber: s.whatsapp_number,
-      upiId: s.upi_id || env.store.upiId,
       upiPayeeName: s.upi_payee_name || env.store.upiPayeeName,
       shippingMode: s.shipping_mode || 'free',
       shippingPercentage: Number(s.shipping_percentage ?? 10),
@@ -782,7 +781,7 @@ router.post(
               ? 'Cash on Delivery order — collect payment upon delivery.'
               : safeMethod === 'razorpay'
                 ? 'Awaiting Razorpay online payment verification.'
-                : `Awaiting UPI payment verification to ${activeSettings.upi_id || env.store.upiId}.`,
+                : 'Awaiting UPI payment verification.',
         },
         { transaction: tx }
       );
