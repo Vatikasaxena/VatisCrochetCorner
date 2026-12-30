@@ -6,7 +6,12 @@ node_modules/
 .env.*
 .env.example
 *.env
+env
+env (*)
 credentials*.json
+
+# IDE / Editor Metadata
+.idea/
 
 # SSL / TLS Certificates & Private Keys
 *.pem

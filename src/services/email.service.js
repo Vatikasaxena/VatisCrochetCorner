@@ -44,7 +44,7 @@ export async function sendOrderStatusEmail(order, settings, { newStatus, note } 
       sent: false,
       status: 'not_configured',
       recipient: order.customer_email,
-      message: 'SMTP email credentials not configured in server/.env.',
+      message: 'SMTP email credentials not configured in .env.',
     };
   }
 
