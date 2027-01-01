@@ -23,7 +23,7 @@ import {
   Testimonial,
 } from '../models/index.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { handleValidation, slugify } from '../middleware/validate.js';
+import { handleValidation, slugify, parseVariantPriceOverride } from '../middleware/validate.js';
 import {
   uploadProductPhotos,
   resolveUploadedFile,
@@ -445,7 +445,9 @@ router.post(
               product_id: product.id,
               color_name: String(v.color_name).trim(),
               color_hex: v.color_hex || '#B69AD8',
-              size_label: v.size_label || null,
+              size_label: cleanOptionalText(v.size_label),
+              price_override_inr: parseVariantPriceOverride(v.price_override_inr),
+              image_url: cleanOptionalText(v.image_url),
               stock_quantity: Number(v.stock_quantity ?? initialStock),
               is_available: v.is_available !== false,
             },
@@ -581,20 +583,56 @@ router.put('/products/:id', async (req, res, next) => {
     }
 
     if (Array.isArray(req.body.variants)) {
-      await ProductVariant.destroy({ where: { product_id: product.id }, transaction: tx });
+      const existingVariants = await ProductVariant.findAll({
+        where: { product_id: product.id },
+        transaction: tx,
+      });
+      const existingById = new Map(existingVariants.map((ev) => [Number(ev.id), ev]));
+      const keptIds = new Set();
+
       for (const v of req.body.variants) {
         if (!v?.color_name) continue;
-        await ProductVariant.create(
-          {
-            product_id: product.id,
-            color_name: String(v.color_name).trim(),
-            color_hex: v.color_hex || '#B69AD8',
-            size_label: v.size_label || null,
-            stock_quantity: Number(v.stock_quantity ?? nextStock),
-            is_available: v.is_available !== false,
-          },
-          { transaction: tx }
+        const payload = {
+          color_name: String(v.color_name).trim(),
+          color_hex: v.color_hex || '#B69AD8',
+          size_label: cleanOptionalText(v.size_label),
+          price_override_inr: parseVariantPriceOverride(v.price_override_inr),
+          stock_quantity: Number(v.stock_quantity ?? nextStock),
+          is_available: v.is_available !== false,
+        };
+        if (v.image_url !== undefined) {
+          payload.image_url = cleanOptionalText(v.image_url);
+        }
+
+        const vid = v.id ? Number(v.id) : null;
+        if (vid && existingById.has(vid)) {
+          await existingById.get(vid).update(payload, { transaction: tx });
+          keptIds.add(vid);
+        } else {
+          const createdVar = await ProductVariant.create(
+            {
+              product_id: product.id,
+              ...payload,
+              image_url: cleanOptionalText(v.image_url),
+            },
+            { transaction: tx }
+          );
+          keptIds.add(Number(createdVar.id));
+        }
+      }
+
+      const toRemoveIds = existingVariants
+        .map((ev) => Number(ev.id))
+        .filter((id) => !keptIds.has(id));
+      if (toRemoveIds.length > 0) {
+        await ProductImage.update(
+          { variant_id: null },
+          { where: { product_id: product.id, variant_id: toRemoveIds }, transaction: tx }
         );
+        await ProductVariant.destroy({
+          where: { product_id: product.id, id: toRemoveIds },
+          transaction: tx,
+        });
       }
     }
 
@@ -711,14 +749,26 @@ router.post('/products/:id/images', uploadProductPhotos.array('images', 10), asy
       ? req.body.display_style
       : 'lavender-bg';
 
+    let targetVariant = null;
+    if (req.body.variant_id !== undefined && req.body.variant_id !== null && String(req.body.variant_id).trim() !== '') {
+      const vid = Number(req.body.variant_id);
+      targetVariant = await ProductVariant.findOne({ where: { id: vid, product_id: product.id } });
+      if (!targetVariant) {
+        return res.status(400).json({ message: 'Selected variant does not belong to this product.' });
+      }
+    }
+
     const createdImages = [];
     for (let i = 0; i < files.length; i += 1) {
       const stored = await resolveUploadedFile(files[i]);
       const record = await ProductImage.create({
         product_id: product.id,
+        variant_id: targetVariant ? targetVariant.id : null,
         image_url: stored.image_url,
         public_id: stored.public_id,
-        alt_text: req.body.alt_text || `${product.name} handmade crochet photograph`,
+        alt_text:
+          req.body.alt_text ||
+          `${product.name}${targetVariant ? ` - ${targetVariant.color_name}` : ''} handmade crochet photograph`,
         display_style: displayStyle,
         is_primary: existingCount === 0 && i === 0,
         sort_order: existingCount + i,
@@ -726,7 +776,38 @@ router.post('/products/:id/images', uploadProductPhotos.array('images', 10), asy
       createdImages.push(record);
     }
 
+    if (targetVariant && !targetVariant.image_url && createdImages[0]) {
+      await targetVariant.update({ image_url: createdImages[0].image_url });
+    }
+
     return res.status(201).json({ images: createdImages });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.put('/products/:id/images/:imageId/variant', async (req, res, next) => {
+  try {
+    const image = await ProductImage.findOne({
+      where: { id: req.params.imageId, product_id: req.params.id },
+    });
+    if (!image) return res.status(404).json({ message: 'Image not found.' });
+
+    let variantId = null;
+    let targetVariant = null;
+    if (req.body.variant_id !== undefined && req.body.variant_id !== null && String(req.body.variant_id).trim() !== '') {
+      variantId = Number(req.body.variant_id);
+      targetVariant = await ProductVariant.findOne({ where: { id: variantId, product_id: req.params.id } });
+      if (!targetVariant) {
+        return res.status(400).json({ message: 'Selected variant does not belong to this product.' });
+      }
+    }
+
+    await image.update({ variant_id: variantId });
+    if (targetVariant && !targetVariant.image_url) {
+      await targetVariant.update({ image_url: image.image_url });
+    }
+    return res.json({ image });
   } catch (err) {
     return next(err);
   }

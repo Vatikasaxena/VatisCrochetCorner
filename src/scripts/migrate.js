@@ -105,6 +105,9 @@ export async function runMigrations() {
   }
 
   // Upgrade existing tables safely
+  await addColumnIfMissing(conn, 'product_images', 'variant_id', 'INT UNSIGNED NULL');
+  await addColumnIfMissing(conn, 'product_variants', 'image_url', 'VARCHAR(500) NULL');
+  await addColumnIfMissing(conn, 'product_variants', 'price_override_inr', 'DECIMAL(10,2) NULL');
   await addColumnIfMissing(conn, 'admins', 'is_active', 'TINYINT(1) NOT NULL DEFAULT 1');
   await addColumnIfMissing(conn, 'categories', 'deleted_at', 'DATETIME NULL');
   await addColumnIfMissing(conn, 'business_settings', 'upi_id', "VARCHAR(120) NOT NULL DEFAULT '7983312467@ybl'");
@@ -182,6 +185,24 @@ export async function runMigrations() {
 
   await seedProductionEssentials();
   console.log('Database migration completed successfully.');
+}
+
+export async function ensureVariantSchemaColumns() {
+  const conn = await mysql.createConnection({
+    host: env.db.host,
+    port: env.db.port,
+    user: env.db.user,
+    password: env.db.password,
+    database: env.db.name,
+    ...getMysqlDialectOptions(),
+  });
+  try {
+    await addColumnIfMissing(conn, 'product_images', 'variant_id', 'INT UNSIGNED NULL');
+    await addColumnIfMissing(conn, 'product_variants', 'image_url', 'VARCHAR(500) NULL');
+    await addColumnIfMissing(conn, 'product_variants', 'price_override_inr', 'DECIMAL(10,2) NULL');
+  } finally {
+    await conn.end();
+  }
 }
 
 export async function seedProductionEssentials() {

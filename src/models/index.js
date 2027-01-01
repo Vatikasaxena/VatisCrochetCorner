@@ -37,6 +37,9 @@ ProductImage.belongsTo(Product, { foreignKey: 'product_id', as: 'product' });
 Product.hasMany(ProductVariant, { foreignKey: 'product_id', as: 'variants', onDelete: 'CASCADE' });
 ProductVariant.belongsTo(Product, { foreignKey: 'product_id', as: 'product' });
 
+ProductVariant.hasMany(ProductImage, { foreignKey: 'variant_id', as: 'images', onDelete: 'SET NULL' });
+ProductImage.belongsTo(ProductVariant, { foreignKey: 'variant_id', as: 'variant' });
+
 // Cart Associations (Guest session-based)
 CartItem.belongsTo(Product, { foreignKey: 'product_id', as: 'product' });
 CartItem.belongsTo(ProductVariant, { foreignKey: 'variant_id', as: 'variant' });

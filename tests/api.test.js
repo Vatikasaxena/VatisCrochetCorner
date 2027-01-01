@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { slugify } from '../src/middleware/validate.js';
+import { slugify, parseVariantPriceOverride, resolveUnitPrice } from '../src/middleware/validate.js';
 import { signToken } from '../src/middleware/auth.js';
 import { verifyRazorpaySignature } from '../src/services/razorpay.service.js';
+import { generateOrderInvoicePdfBuffer } from '../src/services/pdf.service.js';
 
 test('slugify formats product titles cleanly for SEO URLs', () => {
   assert.equal(slugify("Vati's Lavender Blossom Keychain!"), 'vatis-lavender-blossom-keychain');
@@ -44,4 +45,69 @@ test('verifyRazorpaySignature validates HMAC-SHA256 signatures accurately', () =
     }),
     false
   );
+});
+
+test('parseVariantPriceOverride and resolveUnitPrice handle overrides safely', () => {
+  assert.equal(parseVariantPriceOverride(null), null);
+  assert.equal(parseVariantPriceOverride(''), null);
+  assert.equal(parseVariantPriceOverride(0), null);
+  assert.equal(parseVariantPriceOverride(-50), null);
+  assert.equal(parseVariantPriceOverride('abc'), null);
+  assert.equal(parseVariantPriceOverride('249.5'), 249.5);
+  assert.equal(parseVariantPriceOverride(299.999), 300);
+
+  const product = { price_inr: 199 };
+  assert.equal(resolveUnitPrice(product, null), 199);
+  assert.equal(resolveUnitPrice(product, { price_override_inr: null }), 199);
+  assert.equal(resolveUnitPrice(product, { price_override_inr: '' }), 199);
+  assert.equal(resolveUnitPrice(product, { price_override_inr: 249 }), 249);
+});
+
+test('generateOrderInvoicePdfBuffer handles long addresses, wrapped names, and multi-page orders', async () => {
+  const items = Array.from({ length: 30 }, (_, idx) => ({
+    product_sku: `VCC-LONG-SKU-${idx + 1}`,
+    product_name: `Handmade Pastel Lavender Blossom Crochet Keychain Gift Set Edition ${idx + 1}`,
+    selected_color: 'Dusty Lavender & Cream',
+    quantity: 1,
+    unit_price_inr: 199,
+    line_total_inr: 199,
+  }));
+
+  const order = {
+    order_number: 'VCC-000999',
+    created_at: new Date(),
+    customer_name: 'Test Customer With Long Name',
+    customer_phone: '9876543210',
+    customer_email: null,
+    shipping_address:
+      'Flat No. 402, Lavender Residency Tower B, Opposite Central Community Park, Near Metro Gate 3, Sector 62',
+    landmark: 'Next to State Bank Branch',
+    city: 'Noida',
+    state: 'Uttar Pradesh',
+    pincode: '201301',
+    order_status: 'Delivered',
+    payment_method: 'cod',
+    payment_status: 'Paid',
+    upi_utr: '434011223344556677889900',
+    subtotal_inr: 5970,
+    delivery_charge_inr: 0,
+    discount_inr: 200,
+    coupon_code: 'LOVE200',
+    tax_inr: 0,
+    total_inr: 5770,
+    shipping: {
+      courier_name: 'Delhivery Express Surface',
+      tracking_number: 'DLV1234567890123456',
+    },
+    items,
+  };
+
+  const pdfBuf = await generateOrderInvoicePdfBuffer(order, {
+    business_name: "Vati's Crochet Corner",
+    upi_id: 'secret-test-id@ybl',
+  });
+  assert.ok(Buffer.isBuffer(pdfBuf));
+  assert.equal(pdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
+  const pageMatches = pdfBuf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || [];
+  assert.ok(pageMatches.length >= 2, `Expected multi-page PDF, got ${pageMatches.length} page(s)`);
 });

@@ -22,7 +22,7 @@ import {
   Testimonial,
 } from '../models/index.js';
 import { env } from '../config/env.js';
-import { handleValidation } from '../middleware/validate.js';
+import { handleValidation, resolveUnitPrice } from '../middleware/validate.js';
 import {
   dispatchBusinessOrderNotification,
   dispatchOrderStatusUpdateToCustomer,
@@ -47,12 +47,12 @@ const productIncludes = [
   {
     model: ProductImage,
     as: 'images',
-    attributes: ['id', 'image_url', 'alt_text', 'display_style', 'is_primary', 'sort_order'],
+    attributes: ['id', 'variant_id', 'image_url', 'alt_text', 'display_style', 'is_primary', 'sort_order'],
   },
   {
     model: ProductVariant,
     as: 'variants',
-    attributes: ['id', 'color_name', 'color_hex', 'size_label', 'price_override_inr', 'stock_quantity', 'is_available'],
+    attributes: ['id', 'color_name', 'color_hex', 'size_label', 'price_override_inr', 'image_url', 'stock_quantity', 'is_available'],
   },
 ];
 
@@ -404,13 +404,29 @@ router.post(
         return res.status(404).json({ message: 'Product is currently unavailable.' });
       }
 
+      let matchedVariant = null;
+      if (variant_id !== null && variant_id !== undefined && String(variant_id).trim() !== '') {
+        matchedVariant = await ProductVariant.findOne({
+          where: { id: Number(variant_id), product_id: product.id },
+        });
+        if (!matchedVariant || !matchedVariant.is_available) {
+          return res.status(400).json({ message: 'Selected variant is currently unavailable.' });
+        }
+      }
+
+      const resolvedVariantId = matchedVariant ? matchedVariant.id : null;
+      const resolvedColor = selected_color || (matchedVariant ? matchedVariant.color_name : null);
+
       const existing = await CartItem.findOne({
-        where: { session_id, product_id, selected_color, custom_note },
+        where: { session_id, product_id, variant_id: resolvedVariantId, selected_color: resolvedColor, custom_note },
       });
       const desiredQty = (existing ? existing.quantity : 0) + Number(quantity);
-      if (desiredQty > Number(product.stock_quantity)) {
+      const maxStock = matchedVariant
+        ? Math.min(Number(product.stock_quantity), Number(matchedVariant.stock_quantity))
+        : Number(product.stock_quantity);
+      if (desiredQty > maxStock) {
         return res.status(400).json({
-          message: `Only ${product.stock_quantity} units of "${product.name}" available in stock.`,
+          message: `Only ${maxStock} units of "${product.name}${resolvedColor ? ` (${resolvedColor})` : ''}" available in stock.`,
         });
       }
 
@@ -422,8 +438,8 @@ router.post(
       const item = await CartItem.create({
         session_id,
         product_id,
-        variant_id,
-        selected_color,
+        variant_id: resolvedVariantId,
+        selected_color: resolvedColor,
         quantity: Number(quantity),
         custom_note,
       });
@@ -562,7 +578,10 @@ router.post(
       for (const reqItem of items) {
         const product = await Product.findOne({
           where: { id: reqItem.product_id },
-          include: [{ model: ProductImage, as: 'images' }],
+          include: [
+            { model: ProductImage, as: 'images' },
+            { model: ProductVariant, as: 'variants' },
+          ],
           transaction: tx,
           lock: tx.LOCK.UPDATE,
         });
@@ -586,11 +605,46 @@ router.post(
           });
         }
 
-        const unitPrice = Number(product.price_inr);
+        let matchedVariant = null;
+        if (reqItem.variant_id) {
+          matchedVariant = product.variants?.find((v) => Number(v.id) === Number(reqItem.variant_id)) || null;
+          if (!matchedVariant || !matchedVariant.is_available) {
+            await tx.rollback();
+            return res.status(400).json({
+              message: `Selected variant of "${product.name}" is currently unavailable.`,
+            });
+          }
+        } else if (reqItem.selected_color && Array.isArray(product.variants)) {
+          const lowerColor = String(reqItem.selected_color).trim().toLowerCase();
+          const colorMatches = product.variants.filter(
+            (v) => v.is_available && String(v.color_name || '').trim().toLowerCase() === lowerColor
+          );
+          if (colorMatches.length === 1) {
+            matchedVariant = colorMatches[0];
+          }
+        }
+
+        if (matchedVariant && Number(matchedVariant.stock_quantity) < qty) {
+          await tx.rollback();
+          return res.status(400).json({
+            message:
+              Number(matchedVariant.stock_quantity) === 0
+                ? `"${product.name} (${matchedVariant.color_name})" is currently out of stock.`
+                : `Only ${matchedVariant.stock_quantity} unit(s) of "${product.name} (${matchedVariant.color_name})" available in stock.`,
+          });
+        }
+
+        const unitPrice = resolveUnitPrice(product, matchedVariant);
         const lineTotal = Number((unitPrice * qty).toFixed(2));
         subtotal += lineTotal;
 
+        const variantImg = matchedVariant
+          ? product.images?.find((img) => Number(img.variant_id) === Number(matchedVariant.id))?.image_url ||
+            matchedVariant.image_url ||
+            null
+          : null;
         const primaryImg =
+          variantImg ||
           product.images?.find((img) => img.is_primary)?.image_url ||
           product.images?.[0]?.image_url ||
           null;
@@ -600,7 +654,7 @@ router.post(
           product_name: product.name,
           product_sku: product.sku,
           product_image_url: primaryImg,
-          selected_color: reqItem.selected_color || product.primary_color || null,
+          selected_color: matchedVariant?.color_name || reqItem.selected_color || product.primary_color || null,
           quantity: qty,
           mrp_at_purchase_inr: product.mrp_inr ? Number(product.mrp_inr) : null,
           unit_price_inr: unitPrice,

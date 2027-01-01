@@ -94,6 +94,7 @@ export const ProductImage = sequelize.define(
   {
     id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
     product_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    variant_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
     image_url: { type: DataTypes.STRING(500), allowNull: false },
     public_id: { type: DataTypes.STRING(255), allowNull: true },
     alt_text: { type: DataTypes.STRING(255), allowNull: true },
@@ -117,6 +118,7 @@ export const ProductVariant = sequelize.define(
     color_hex: { type: DataTypes.STRING(16), allowNull: false, defaultValue: '#B69AD8' },
     size_label: { type: DataTypes.STRING(60), allowNull: true },
     price_override_inr: { type: DataTypes.DECIMAL(10, 2), allowNull: true },
+    image_url: { type: DataTypes.STRING(500), allowNull: true },
     stock_quantity: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 10 },
     is_available: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   },

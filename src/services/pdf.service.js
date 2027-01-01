@@ -63,100 +63,176 @@ export function toCsvString(headers, rows) {
   return [headerLine, ...bodyLines].join('\r\n');
 }
 
+function formatPaymentMethodLabel(method) {
+  switch (String(method || '').toLowerCase()) {
+    case 'cod':
+      return 'Cash on Delivery';
+    case 'razorpay':
+    case 'online_optional':
+      return 'Razorpay (Online)';
+    case 'whatsapp_pay':
+      return 'WhatsApp Pay';
+    case 'upi':
+    case 'manual_upi':
+    default:
+      return 'UPI';
+  }
+}
+
 function renderOrderInvoiceDoc(doc, order, settings) {
-  doc.rect(0, 0, doc.page.width, 96).fill('#F4EEFB');
+  const leftX = 48;
+  const contentWidth = 499; // A4 (595.28pt) - 2 * 48pt margins
+  const rightColX = 350;
+  const rightColWidth = leftX + contentWidth - rightColX; // 197pt
+  const pageBottomLimit = doc.page.height - 72;
+
+  // Header Banner
+  doc.rect(0, 0, doc.page.width, 98).fill('#F4EEFB');
   doc
     .fillColor('#76529C')
-    .fontSize(22)
+    .fontSize(20)
     .font('Helvetica-Bold')
-    .text(settings?.business_name || "Vati's Crochet Corner", 48, 28);
+    .text(settings?.business_name || "Vati's Crochet Corner", leftX, 26, { width: 290 });
   doc
     .fillColor('#39313F')
-    .fontSize(10)
+    .fontSize(9.5)
     .font('Helvetica')
-    .text(settings?.tagline || 'Handmade With Love, Crafted With Care.', 48, 55)
+    .text(settings?.tagline || 'Handmade With Love, Crafted With Care.', leftX, 54, { width: 290 })
     .text(
       `Phone: +91 ${settings?.phone || '9310917731'}  |  Email: ${settings?.email || 'saxenavati@gmail.com'}`,
-      48,
-      70
+      leftX,
+      69,
+      { width: 290 }
     );
 
   doc
     .fillColor('#76529C')
-    .fontSize(16)
+    .fontSize(15)
     .font('Helvetica-Bold')
-    .text('ORDER INVOICE / BILL', 380, 32, { align: 'right' });
+    .text('ORDER INVOICE / BILL', rightColX, 28, { width: rightColWidth, align: 'right' });
   doc
     .fillColor('#39313F')
-    .fontSize(10)
+    .fontSize(9.5)
     .font('Helvetica')
-    .text(`Order #: ${order.order_number}`, 380, 54, { align: 'right' })
-    .text(`Date: ${new Date(order.created_at || Date.now()).toLocaleDateString('en-IN')}`, 380, 69, {
+    .text(`Order #: ${order.order_number}`, rightColX, 52, { width: rightColWidth, align: 'right' })
+    .text(`Date: ${new Date(order.created_at || Date.now()).toLocaleDateString('en-IN')}`, rightColX, 67, {
+      width: rightColWidth,
       align: 'right',
     });
 
-  let y = 120;
-  doc.fillColor('#39313F').fontSize(11).font('Helvetica-Bold').text('Billed & Shipped To:', 48, y);
-  doc
-    .font('Helvetica')
-    .fontSize(10)
-    .text(order.customer_name, 48, y + 18)
-    .text(`Phone: ${order.customer_phone}`, 48, y + 33)
-    .text(order.customer_email ? `Email: ${order.customer_email}` : '', 48, y + 48)
-    .text(
-      `${order.shipping_address}${order.landmark ? ` (Near ${order.landmark})` : ''}`,
-      48,
-      y + 63,
-      { width: 280 }
-    )
-    .text(`${order.city}, ${order.state} - ${order.pincode}`, 48, y + 92);
+  // Dynamic Two-Column Customer & Payment Details (prevents wrapping overlap)
+  const blockStartY = 120;
+  const leftColWidth = 280;
+  let leftY = blockStartY;
 
-  doc.font('Helvetica-Bold').fontSize(11).text('Payment & Order Info:', 350, y);
-  doc
-    .font('Helvetica')
-    .fontSize(10)
-    .text(`Order Status: ${order.order_status}`, 350, y + 18)
-    .text('Payment Method: UPI', 350, y + 33)
-    .text(`Payment Status: ${order.payment_status}`, 350, y + 48);
+  const drawLeftLine = (text, opts = {}) => {
+    if (!text) return;
+    const width = opts.width || leftColWidth;
+    doc.font(opts.font || 'Helvetica').fontSize(opts.size || 9.5).fillColor(opts.color || '#39313F');
+    doc.text(text, leftX, leftY, { width });
+    leftY += doc.heightOfString(text, { width }) + (opts.gap ?? 4);
+  };
 
+  drawLeftLine('Billed & Shipped To:', { font: 'Helvetica-Bold', size: 11, gap: 6 });
+  drawLeftLine(String(order.customer_name || '-'));
+  drawLeftLine(`Phone: ${order.customer_phone || '-'}`);
+  if (order.customer_email) {
+    drawLeftLine(`Email: ${order.customer_email}`);
+  }
+  const fullAddress = `${order.shipping_address || ''}${order.landmark ? ` (Near ${order.landmark})` : ''}`.trim();
+  if (fullAddress) {
+    drawLeftLine(fullAddress, { gap: 4 });
+  }
+  drawLeftLine(`${order.city || ''}, ${order.state || ''} - ${order.pincode || ''}`.trim());
+
+  let rightY = blockStartY;
+  const drawRightLine = (text, opts = {}) => {
+    if (!text) return;
+    doc.font(opts.font || 'Helvetica').fontSize(opts.size || 9.5).fillColor(opts.color || '#39313F');
+    doc.text(text, rightColX, rightY, { width: rightColWidth });
+    rightY += doc.heightOfString(text, { width: rightColWidth }) + (opts.gap ?? 4);
+  };
+
+  drawRightLine('Payment & Order Info:', { font: 'Helvetica-Bold', size: 11, gap: 6 });
+  drawRightLine(`Order Status: ${order.order_status || '-'}`);
+  drawRightLine(`Payment Method: ${formatPaymentMethodLabel(order.payment_method)}`);
+  drawRightLine(`Payment Status: ${order.payment_status || '-'}`);
   if (order.upi_utr) {
-    doc.text(`UPI UTR Ref: ${order.upi_utr}`, 350, y + 63);
+    drawRightLine(`UPI UTR Ref: ${order.upi_utr}`);
   }
   if (order.shipping?.courier_name) {
-    doc.text(`Delivery Partner: ${order.shipping.courier_name}`, 350, y + 78);
+    drawRightLine(`Delivery Partner: ${order.shipping.courier_name}`);
   }
   if (order.shipping?.tracking_number) {
-    doc.text(`Tracking #: ${order.shipping.tracking_number}`, 350, y + 93);
+    drawRightLine(`Tracking #: ${order.shipping.tracking_number}`);
   }
 
-  y = 248;
-  doc.rect(48, y, 499, 24).fill('#76529C');
-  doc
-    .fillColor('#FFFFFF')
-    .font('Helvetica-Bold')
-    .fontSize(9.5)
-    .text('SKU', 56, y + 7)
-    .text('Product', 135, y + 7)
-    .text('Qty', 345, y + 7, { width: 40, align: 'right' })
-    .text('Unit Price', 395, y + 7, { width: 65, align: 'right' })
-    .text('Total', 470, y + 7, { width: 68, align: 'right' });
+  let y = Math.max(leftY, rightY, 228) + 18;
 
-  y += 30;
-  doc.fillColor('#39313F').font('Helvetica').fontSize(9.5);
+  const drawTableHeader = () => {
+    doc.rect(leftX, y, contentWidth, 24).fill('#76529C');
+    doc
+      .fillColor('#FFFFFF')
+      .font('Helvetica-Bold')
+      .fontSize(9.5)
+      .text('SKU', 56, y + 7, { width: 75 })
+      .text('Product', 135, y + 7, { width: 205 })
+      .text('Qty', 345, y + 7, { width: 40, align: 'right' })
+      .text('Unit Price', 395, y + 7, { width: 65, align: 'right' })
+      .text('Total', 470, y + 7, { width: 68, align: 'right' });
+    y += 30;
+    doc.fillColor('#39313F').font('Helvetica').fontSize(9.5);
+  };
+
+  const drawFooter = () => {
+    doc
+      .fillColor('#6E6278')
+      .font('Helvetica')
+      .fontSize(9)
+      .text(
+        "Thank you for shopping with Vati's Crochet Corner — Handmade With Love, Crafted With Care.",
+        leftX,
+        doc.page.height - 54,
+        { align: 'center', width: contentWidth, lineBreak: false }
+      );
+  };
+
+  drawTableHeader();
 
   for (const item of order.items || []) {
-    doc.text(item.product_sku || '-', 56, y, { width: 75 });
-    doc.text(
-      `${item.product_name}${item.selected_color ? ` (${item.selected_color})` : ''}`,
-      135,
-      y,
-      { width: 205 }
-    );
+    const skuText = String(item.product_sku || '-');
+    const nameText = `${item.product_name || ''}${item.selected_color ? ` (${item.selected_color})` : ''}`;
+    doc.font('Helvetica').fontSize(9.5);
+    const skuHeight = doc.heightOfString(skuText, { width: 75 });
+    const nameHeight = doc.heightOfString(nameText, { width: 205 });
+    const rowHeight = Math.max(skuHeight, nameHeight, 12) + 10;
+
+    if (y + rowHeight > pageBottomLimit) {
+      drawFooter();
+      doc.addPage();
+      y = 48;
+      drawTableHeader();
+    }
+
+    doc.fillColor('#39313F').font('Helvetica').fontSize(9.5);
+    doc.text(skuText, 56, y, { width: 75 });
+    doc.text(nameText, 135, y, { width: 205 });
     doc.text(String(item.quantity), 345, y, { width: 40, align: 'right' });
     doc.text(money(item.unit_price_inr), 395, y, { width: 65, align: 'right' });
     doc.text(money(item.line_total_inr), 470, y, { width: 68, align: 'right' });
-    y += 22;
-    doc.moveTo(48, y - 4).lineTo(547, y - 4).strokeColor('#E6D9F5').stroke();
+
+    y += rowHeight;
+    doc.moveTo(leftX, y - 4).lineTo(leftX + contentWidth, y - 4).strokeColor('#E6D9F5').stroke();
+  }
+
+  // Reserve room for totals block before page bottom
+  const totalsRowCount =
+    3 + (Number(order.discount_inr) > 0 ? 1 : 0) + (Number(order.tax_inr) > 0 ? 1 : 0);
+  const estimatedTotalsHeight = totalsRowCount * 20 + 24;
+  if (y + estimatedTotalsHeight > pageBottomLimit) {
+    drawFooter();
+    doc.addPage();
+    y = 48;
   }
 
   y += 12;
@@ -181,16 +257,7 @@ function renderOrderInvoiceDoc(doc, order, settings) {
   }
   drawTotalRow('Grand Total:', money(order.total_inr), true);
 
-  doc
-    .fillColor('#6E6278')
-    .font('Helvetica')
-    .fontSize(9)
-    .text(
-      "Thank you for shopping with Vati's Crochet Corner — Handmade With Love, Crafted With Care.",
-      48,
-      760,
-      { align: 'center', width: 499 }
-    );
+  drawFooter();
 }
 
 export function generateOrderInvoicePdfBuffer(order, settings) {
