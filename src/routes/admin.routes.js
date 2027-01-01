@@ -776,8 +776,15 @@ router.post('/products/:id/images', uploadProductPhotos.array('images', 10), asy
       createdImages.push(record);
     }
 
-    if (targetVariant && !targetVariant.image_url && createdImages[0]) {
-      await targetVariant.update({ image_url: createdImages[0].image_url });
+    if (targetVariant && createdImages[0]) {
+      const currentStillExists = targetVariant.image_url
+        ? await ProductImage.count({
+            where: { product_id: product.id, image_url: targetVariant.image_url },
+          })
+        : 0;
+      if (!targetVariant.image_url || currentStillExists === 0) {
+        await targetVariant.update({ image_url: createdImages[0].image_url });
+      }
     }
 
     return res.status(201).json({ images: createdImages });
@@ -793,6 +800,7 @@ router.put('/products/:id/images/:imageId/variant', async (req, res, next) => {
     });
     if (!image) return res.status(404).json({ message: 'Image not found.' });
 
+    const previousVariantId = image.variant_id ? Number(image.variant_id) : null;
     let variantId = null;
     let targetVariant = null;
     if (req.body.variant_id !== undefined && req.body.variant_id !== null && String(req.body.variant_id).trim() !== '') {
@@ -804,8 +812,29 @@ router.put('/products/:id/images/:imageId/variant', async (req, res, next) => {
     }
 
     await image.update({ variant_id: variantId });
-    if (targetVariant && !targetVariant.image_url) {
-      await targetVariant.update({ image_url: image.image_url });
+
+    if (previousVariantId && previousVariantId !== variantId) {
+      const prevVariant = await ProductVariant.findOne({
+        where: { id: previousVariantId, product_id: req.params.id },
+      });
+      if (prevVariant && prevVariant.image_url === image.image_url) {
+        const replacement = await ProductImage.findOne({
+          where: { product_id: req.params.id, variant_id: previousVariantId },
+          order: [['sort_order', 'ASC'], ['id', 'ASC']],
+        });
+        await prevVariant.update({ image_url: replacement ? replacement.image_url : null });
+      }
+    }
+
+    if (targetVariant) {
+      const currentStillExists = targetVariant.image_url
+        ? await ProductImage.count({
+            where: { product_id: req.params.id, image_url: targetVariant.image_url },
+          })
+        : 0;
+      if (!targetVariant.image_url || currentStillExists === 0) {
+        await targetVariant.update({ image_url: image.image_url });
+      }
     }
     return res.json({ image });
   } catch (err) {
@@ -837,7 +866,19 @@ router.delete('/products/:id/images/:imageId', async (req, res, next) => {
 
     await removeStoredImage(image);
     const wasPrimary = image.is_primary;
+    const deletedUrl = image.image_url;
     await image.destroy();
+
+    const affectedVariants = await ProductVariant.findAll({
+      where: { product_id: req.params.id, image_url: deletedUrl },
+    });
+    for (const v of affectedVariants) {
+      const replacement = await ProductImage.findOne({
+        where: { product_id: req.params.id, variant_id: v.id },
+        order: [['sort_order', 'ASC'], ['id', 'ASC']],
+      });
+      await v.update({ image_url: replacement ? replacement.image_url : null });
+    }
 
     if (wasPrimary) {
       const nextImg = await ProductImage.findOne({
