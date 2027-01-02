@@ -949,7 +949,31 @@ router.post(
         });
       }
 
-      return res.json({ order });
+      const isUnpaidOnlineOrder =
+        order.payment_method !== 'cod' &&
+        ['Pending', 'Failed'].includes(order.payment_status) &&
+        !['Cancelled', 'Returned', 'Refunded'].includes(order.order_status);
+
+      let upiPayment = null;
+      if (isUnpaidOnlineOrder) {
+        const activeSettings = await getSettings();
+        const upiId = activeSettings.upi_id || env.store.upiId;
+        const payeeName = activeSettings.upi_payee_name || env.store.upiPayeeName;
+        const amount = Number(order.total_inr);
+        upiPayment = {
+          payeeName,
+          amount,
+          orderNumber: order.order_number,
+          upiUri: buildUpiPaymentUri({
+            upiId,
+            payeeName,
+            amount,
+            orderNumber: order.order_number,
+          }),
+        };
+      }
+
+      return res.json({ order, upiPayment });
     } catch (err) {
       return next(err);
     }
