@@ -23,7 +23,12 @@ import {
   Testimonial,
 } from '../models/index.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { handleValidation, slugify, parseVariantPriceOverride } from '../middleware/validate.js';
+import {
+  handleValidation,
+  slugify,
+  parseVariantPriceOverride,
+  buildProductSeoMetadata,
+} from '../middleware/validate.js';
 import {
   uploadProductPhotos,
   resolveUploadedFile,
@@ -388,6 +393,20 @@ router.post(
 
       const initialStock = Math.max(0, Number(req.body.stock_quantity ?? 0));
       const mrp = req.body.mrp_inr ? Number(req.body.mrp_inr) : null;
+      const categoryRecord = await Category.findByPk(Number(req.body.category_id), { transaction: tx });
+      const seoMeta = buildProductSeoMetadata({
+        name: req.body.name,
+        categoryName: categoryRecord?.name || '',
+        shortDescription: req.body.short_description,
+        description: req.body.description,
+        primaryColor: req.body.primary_color,
+        variants: req.body.variants,
+        sizeLabel: req.body.size_label,
+        material: req.body.material,
+        metaTitle: req.body.meta_title,
+        metaDescription: req.body.meta_description,
+        metaKeywords: req.body.meta_keywords,
+      });
 
       const product = await Product.create(
         {
@@ -423,8 +442,9 @@ router.post(
           is_best_seller: Boolean(req.body.is_best_seller),
           is_new_arrival: req.body.is_new_arrival !== false,
           allow_customization: req.body.allow_customization !== false,
-          meta_title: req.body.meta_title || `${req.body.name} | Vati's Crochet Corner`,
-          meta_description: req.body.meta_description || req.body.short_description || null,
+          meta_title: seoMeta.meta_title,
+          meta_description: seoMeta.meta_description,
+          meta_keywords: seoMeta.meta_keywords,
         },
         { transaction: tx }
       );
@@ -520,9 +540,27 @@ router.put('/products/:id', async (req, res, next) => {
           : null
         : product.mrp_inr;
 
+    const nextCategoryId = req.body.category_id ? Number(req.body.category_id) : product.category_id;
+    const nextCategory = await Category.findByPk(nextCategoryId, { transaction: tx });
+    const seoMeta = buildProductSeoMetadata({
+      name: req.body.name ?? product.name,
+      categoryName: nextCategory?.name || '',
+      shortDescription:
+        req.body.short_description !== undefined ? req.body.short_description : product.short_description,
+      description: req.body.description ?? product.description,
+      primaryColor: req.body.primary_color !== undefined ? req.body.primary_color : product.primary_color,
+      variants: Array.isArray(req.body.variants) ? req.body.variants : [],
+      sizeLabel: req.body.size_label !== undefined ? req.body.size_label : product.size_label,
+      material: req.body.material !== undefined ? req.body.material : product.material,
+      metaTitle: req.body.meta_title !== undefined ? req.body.meta_title : product.meta_title,
+      metaDescription:
+        req.body.meta_description !== undefined ? req.body.meta_description : product.meta_description,
+      metaKeywords: req.body.meta_keywords !== undefined ? req.body.meta_keywords : product.meta_keywords,
+    });
+
     await product.update(
       {
-        category_id: req.body.category_id ? Number(req.body.category_id) : product.category_id,
+        category_id: nextCategoryId,
         sku: newSku,
         name: req.body.name ?? product.name,
         slug,
@@ -571,8 +609,9 @@ router.put('/products/:id', async (req, res, next) => {
           req.body.allow_customization !== undefined
             ? Boolean(req.body.allow_customization)
             : product.allow_customization,
-        meta_title: req.body.meta_title ?? product.meta_title,
-        meta_description: req.body.meta_description ?? product.meta_description,
+        meta_title: seoMeta.meta_title,
+        meta_description: seoMeta.meta_description,
+        meta_keywords: seoMeta.meta_keywords,
       },
       { transaction: tx }
     );

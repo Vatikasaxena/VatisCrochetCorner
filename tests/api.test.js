@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { slugify, parseVariantPriceOverride, resolveUnitPrice } from '../src/middleware/validate.js';
+import {
+  slugify,
+  parseVariantPriceOverride,
+  resolveUnitPrice,
+  buildProductSeoMetadata,
+} from '../src/middleware/validate.js';
 import { signToken } from '../src/middleware/auth.js';
 import { verifyRazorpaySignature } from '../src/services/razorpay.service.js';
 import { generateOrderInvoicePdfBuffer } from '../src/services/pdf.service.js';
@@ -110,4 +115,30 @@ test('generateOrderInvoicePdfBuffer handles long addresses, wrapped names, and m
   assert.equal(pdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
   const pageMatches = pdfBuf.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || [];
   assert.ok(pageMatches.length >= 2, `Expected multi-page PDF, got ${pageMatches.length} page(s)`);
+});
+
+test('buildProductSeoMetadata auto-generates deduped keywords and preserves admin overrides', () => {
+  const auto = buildProductSeoMetadata({
+    name: 'Lavender Crochet Laddu Gopal Dress',
+    categoryName: 'Laddu Gopal Dress',
+    description: 'Soft handmade crochet poshak for Kanha ji in pastel lavender yarn.',
+    primaryColor: 'Lavender',
+    variants: [{ color_name: 'Pastel Lavender', size_label: 'Size 2' }, { color_name: 'lavender' }],
+    material: 'Soft Cotton Yarn',
+  });
+  assert.equal(auto.meta_title, "Lavender Crochet Laddu Gopal Dress | Vati's Craft Lab");
+  assert.ok(auto.meta_keywords.includes('Laddu Gopal Dress'));
+  assert.ok(auto.meta_keywords.includes('Size 2'));
+  assert.ok(auto.meta_keywords.includes("Vati's Craft Lab"));
+
+  const custom = buildProductSeoMetadata({
+    name: 'Cute Flower Keychain',
+    categoryName: 'Crochet Keychains',
+    metaTitle: 'Custom Keychain Title',
+    metaDescription: 'Custom share text',
+    metaKeywords: 'bag charm, birthday gift, Cute Flower Keychain',
+  });
+  assert.equal(custom.meta_title, 'Custom Keychain Title');
+  assert.equal(custom.meta_description, 'Custom share text');
+  assert.ok(custom.meta_keywords.startsWith('bag charm, birthday gift, Cute Flower Keychain'));
 });

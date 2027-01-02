@@ -85,6 +85,7 @@ export const Product = sequelize.define(
     allow_customization: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     meta_title: { type: DataTypes.STRING(200), allowNull: true },
     meta_description: { type: DataTypes.STRING(320), allowNull: true },
+    meta_keywords: { type: DataTypes.STRING(500), allowNull: true },
   },
   { tableName: 'products', paranoid: true }
 );
