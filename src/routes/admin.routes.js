@@ -41,6 +41,7 @@ import {
 } from '../services/whatsapp.service.js';
 import { sendOrderStatusEmail } from '../services/email.service.js';
 import { resolveRazorpayCredentials, refundRazorpayPayment } from '../services/razorpay.service.js';
+import { notifyIndexNow } from '../services/indexnow.service.js';
 
 const router = Router();
 router.use(requireAdmin);
@@ -282,6 +283,9 @@ router.post(
         display_order: Number(req.body.display_order || 0),
         is_active: req.body.is_active !== false,
       });
+      if (category.is_active) {
+        notifyIndexNow([`/shop/${encodeURIComponent(category.slug)}`, '/shop']).catch(() => {});
+      }
       return res.status(201).json({ category });
     } catch (err) {
       return next(err);
@@ -300,6 +304,9 @@ router.put('/categories/:id', async (req, res, next) => {
       display_order: req.body.display_order ?? category.display_order,
       is_active: req.body.is_active ?? category.is_active,
     });
+    if (category.is_active) {
+      notifyIndexNow([`/shop/${encodeURIComponent(category.slug)}`, '/shop']).catch(() => {});
+    }
     return res.json({ category });
   } catch (err) {
     return next(err);
@@ -464,6 +471,9 @@ router.post(
           { model: ProductVariant, as: 'variants' },
         ],
       });
+      if (created?.status === 'published' && created?.is_available) {
+        notifyIndexNow([`/product/${encodeURIComponent(created.slug)}`, '/shop', '/']).catch(() => {});
+      }
       return res.status(201).json({ product: created });
     } catch (err) {
       await tx.rollback();
@@ -644,6 +654,9 @@ router.put('/products/:id', async (req, res, next) => {
         { model: ProductVariant, as: 'variants' },
       ],
     });
+    if (updated?.status === 'published' && updated?.is_available) {
+      notifyIndexNow([`/product/${encodeURIComponent(updated.slug)}`, '/shop', '/']).catch(() => {});
+    }
     return res.json({ product: updated });
   } catch (err) {
     await tx.rollback();
