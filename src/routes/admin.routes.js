@@ -651,14 +651,31 @@ router.put('/products/:id', async (req, res, next) => {
   }
 });
 
-// Soft-delete product (historical order_items remain intact!)
+// Soft-delete product (historical order_items remain intact) & clean up stored images
 router.delete('/products/:id', async (req, res, next) => {
   try {
     const product = await Product.findByPk(req.params.id);
     if (!product) return res.status(404).json({ message: 'Product not found.' });
+
+    const images = await ProductImage.findAll({ where: { product_id: product.id } });
+    let removedImages = 0;
+    for (const img of images) {
+      const sharedElsewhere = img.public_id
+        ? await ProductImage.count({
+            where: { public_id: img.public_id, product_id: { [Op.ne]: product.id } },
+          })
+        : 0;
+      if (sharedElsewhere === 0) {
+        const result = await removeStoredImage(img);
+        if (result?.deleted) removedImages += 1;
+      }
+    }
+
+    await ProductImage.destroy({ where: { product_id: product.id } });
+    await ProductVariant.update({ image_url: null }, { where: { product_id: product.id } });
     await product.update({ status: 'disabled', is_available: false });
     await product.destroy(); // Sets deleted_at via paranoid: true
-    return res.json({ deleted: true });
+    return res.json({ deleted: true, imagesRemoved: images.length, storageDeleted: removedImages });
   } catch (err) {
     return next(err);
   }

@@ -82,18 +82,24 @@ export async function resolveUploadedFile(file) {
 }
 
 export async function removeStoredImage(imageRecord) {
-  if (!imageRecord) return;
+  if (!imageRecord) return { deleted: false, reason: 'missing_record' };
   if (imageRecord.public_id && imageRecord.public_id.startsWith('local:')) {
     const filename = imageRecord.public_id.replace('local:', '');
     const fullPath = path.join(PRODUCT_UPLOADS_DIR, path.basename(filename));
     fs.unlink(fullPath, () => {});
-    return;
+    return { deleted: true, provider: 'local' };
   }
   if (imageRecord.public_id && isCloudinaryConfigured()) {
     try {
-      await cloudinary.uploader.destroy(imageRecord.public_id);
-    } catch {
-      // Non-fatal cleanup error
+      const result = await cloudinary.uploader.destroy(imageRecord.public_id, {
+        invalidate: true,
+        resource_type: 'image',
+      });
+      return { deleted: result?.result === 'ok', provider: 'cloudinary', result: result?.result };
+    } catch (err) {
+      console.warn('Cloudinary image delete failed:', imageRecord.public_id, err.message);
+      return { deleted: false, provider: 'cloudinary', error: err.message };
     }
   }
+  return { deleted: false, reason: 'not_configured_or_no_public_id' };
 }
