@@ -16,6 +16,8 @@ export function createApp() {
   const configuredOrigins = [
     env.clientUrl,
     process.env.ALLOWED_ORIGINS,
+    'https://vatiscraftlab.in',
+    'https://www.vatiscraftlab.in',
     'https://vatiscrochetcorner.vercel.app',
     'https://vati-scrochetcorner.vercel.app',
     'http://localhost:5173',
