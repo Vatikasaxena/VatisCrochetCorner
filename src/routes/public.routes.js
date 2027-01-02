@@ -1325,15 +1325,23 @@ router.get('/sitemap.xml', async (_req, res, next) => {
       }),
     ]);
 
-    const staticPages = ['', '/shop', '/track-order', '/about', '/contact', '/cart'];
+    const escapeXml = (str) =>
+      String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+
+    const staticPages = ['', '/shop', '/about', '/contact', '/track-order', '/policy/return-policy', '/policy/privacy-policy'];
     const urls = [
       ...staticPages.map((p) => ({ loc: `${baseUrl}${p || '/'}`, lastmod: new Date().toISOString() })),
       ...categories.map((c) => ({
-        loc: `${baseUrl}/shop/${c.slug}`,
+        loc: `${baseUrl}/shop/${encodeURIComponent(c.slug)}`,
         lastmod: c.updated_at?.toISOString() || new Date().toISOString(),
       })),
       ...products.map((p) => ({
-        loc: `${baseUrl}/product/${p.slug}`,
+        loc: `${baseUrl}/product/${encodeURIComponent(p.slug)}`,
         lastmod: p.updated_at?.toISOString() || new Date().toISOString(),
       })),
     ];
@@ -1343,8 +1351,8 @@ router.get('/sitemap.xml', async (_req, res, next) => {
 ${urls
   .map(
     (u) => `  <url>
-    <loc>${u.loc}</loc>
-    <lastmod>${u.lastmod}</lastmod>
+    <loc>${escapeXml(u.loc)}</loc>
+    <lastmod>${escapeXml(u.lastmod)}</lastmod>
     <changefreq>weekly</changefreq>
   </url>`
   )
